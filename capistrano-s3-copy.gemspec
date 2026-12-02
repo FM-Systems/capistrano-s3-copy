@@ -5,12 +5,12 @@ Gem::Specification.new do |gem|
   gem.authors       = ["Richie McMahon"]
   gem.email         = ["richie.mcmahon@gmail.com"]
   gem.description   = %q{Capistrano deployment strategy that creates and pushes a tarball
-into S3, for both pushed deployments and pulled auto-scaling.}
+through S3 with the AWS CLI, for both pushed deployments and pulled auto-scaling.}
   gem.summary       = %q{Capistrano deployment strategy that transfers the release on S3}
   gem.homepage      = "http://github.com/richie/capistrano-s3-copy"
 
-  gem.add_dependency 'capistrano', ">= 2.15.5"
-  gem.add_dependency 'frahugo-s3sync'
+  gem.required_ruby_version = ">= 3.1"
+  gem.add_dependency "capistrano", ">= 3.7", "< 4"
 
   gem.files         = `git ls-files`.split($\)
   gem.executables   = gem.files.grep(%r{^bin/}).map{ |f| File.basename(f) }

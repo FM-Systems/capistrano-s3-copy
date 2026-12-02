@@ -1,0 +1,59 @@
+#!/bin/sh
+
+# Installs the last deployed release on a freshly launched instance, the way `cap deploy` would.
+# The AWS CLI needs credentials: an instance role, ~/.aws, or AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY.
+# Override with :aws_install_script_path (config/aws_install.sh.erb is picked up automatically).
+
+set -x
+set -e
+
+AWS_RELEASES_BUCKET=<%= configuration[:aws_releases_bucket] %>
+
+RAILS_ENV=<%= configuration[:rails_env] %>              # e.g. production
+APP_ENV=<%= configuration[:app_env] %>
+DEPLOY_TO=<%= configuration[:deploy_to] %>              # e.g. /u/apps/myapp
+RELEASES_PATH=<%= configuration[:releases_path] %>      # e.g. /u/apps/myapp/releases
+RELEASE_PATH=<%= configuration[:release_path] %>        # e.g. /u/apps/myapp/releases/20120428210958
+SHARED_PATH=<%= configuration[:shared_path] %>          # e.g. /u/apps/myapp/shared
+CURRENT_PATH=<%= configuration[:current_path] %>        # e.g. /u/apps/myapp/current
+APPLICATION=<%= configuration[:application] %>
+
+PACKAGE_NAME=<%= File.basename(filename) %>             # e.g. 20120428210958.tar.gz
+S3_PACKAGE_PATH=${APP_ENV}/${PACKAGE_NAME}              # e.g. production/20120428210958.tar.gz
+DOWNLOADED_PACKAGE_PATH=<%= remote_filename %>          # e.g. /tmp/20120428210958.tar.gz
+DECOMPRESS_CMD="<%= decompress(remote_filename).join(" ") %>" # e.g. tar xzf /tmp/20120428210958.tar.gz
+
+mkdir -p ${RELEASES_PATH} ${SHARED_PATH}/system ${SHARED_PATH}/log ${SHARED_PATH}/pids
+touch ${SHARED_PATH}/log/${RAILS_ENV}.log
+chmod 0666 ${SHARED_PATH}/log/${RAILS_ENV}.log
+chmod -R g+w ${DEPLOY_TO}
+
+aws s3 cp s3://${AWS_RELEASES_BUCKET}/${S3_PACKAGE_PATH} ${DOWNLOADED_PACKAGE_PATH} --only-show-errors
+cd ${RELEASES_PATH} && ${DECOMPRESS_CMD} && rm ${DOWNLOADED_PACKAGE_PATH}
+
+chmod -R g+w ${RELEASE_PATH}
+rm -rf ${RELEASE_PATH}/log ${RELEASE_PATH}/public/system ${RELEASE_PATH}/tmp/pids
+mkdir -p ${RELEASE_PATH}/public ${RELEASE_PATH}/tmp
+ln -s ${SHARED_PATH}/system ${RELEASE_PATH}/public/system
+ln -s ${SHARED_PATH}/log ${RELEASE_PATH}/log
+ln -s ${SHARED_PATH}/pids ${RELEASE_PATH}/tmp/pids
+
+cd ${RELEASE_PATH}
+bundle config set --local deployment true
+bundle config set --local path ${SHARED_PATH}/bundle
+bundle config set --local without "development test"
+bundle install --quiet
+
+rm -f ${CURRENT_PATH}
+ln -s ${RELEASE_PATH} ${CURRENT_PATH}
+
+cp /etc/default/app ${RELEASE_PATH}/.env
+
+mkdir -p tmp/foreman
+echo "RAILS_ENV=${RAILS_ENV}" > tmp/env
+cat /etc/default/app >> tmp/env
+bundle exec foreman export systemd ./tmp/foreman -e ./tmp/env -f ./Procfile.production -a ${APPLICATION} -u deployer -l ${SHARED_PATH}/log
+sudo cp -a tmp/foreman/* /etc/systemd/system && rm -rf tmp/foreman
+sudo systemctl daemon-reload
+sudo systemctl enable ${APPLICATION}.target
+sudo systemctl start ${APPLICATION}.target || sudo systemctl restart ${APPLICATION}.target
